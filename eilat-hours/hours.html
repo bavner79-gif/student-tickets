@@ -195,7 +195,7 @@ function render() {
         <td><button class="btn mini ok" data-save="${s.id}">שמירה</button> <button class="btn mini" data-cancel>ביטול</button></td></tr>`;
     }
     const tags = (s.manual ? '<span class="h-tag">ידני</span>' : '') + (s.edited ? '<span class="h-tag">נערך</span>' : '') + (s.approvedBy ? `<span class="h-tag ok">אושר · ${esc(s.approvedBy)}</span>` : '');
-    const canApprove = mgr && s.end && !(data.sup && s.worker === data.self);
+    const canApprove = mgr && s.end;
     const apBtn = canApprove ? (s.approvedBy ? `<button class="btn mini" data-unap="${s.id}">ביטול אישור</button>` : `<button class="btn mini ok" data-ap="${s.id}">אישור</button>`) : '';
     const act = !mgr ? '' : !admin ? `<td>${apBtn}</td>` : askDel === s.id
       ? `<td><button class="btn mini danger" data-del="${s.id}">למחוק?</button> <button class="btn mini" data-no>לא</button></td>`

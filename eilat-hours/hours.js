@@ -207,14 +207,13 @@ async function api(req, res, url, s) {
   // ---- manager and supervisor ----
   if (!staffMgr) return json(res, 403, { error: 'הפעולה מותרת רק למנהל' });
 
-  // Approve a finished shift (or take the approval back). A supervisor does not approve her own hours.
+  // Approve a finished shift (or take the approval back). A supervisor approves anyone's hours, her own included.
   let ma;
   if ((ma = /^\/api\/hours\/(\d+)\/approve$/.exec(url.pathname)) && req.method === 'POST') {
     const b = await body(req);
     const sh = await store.get(ma[1]);
     if (!sh) return json(res, 404, { error: 'המשמרת לא נמצאה' });
     if (!sh.end) return json(res, 409, { error: 'אפשר לאשר רק משמרת שהסתיימה' });
-    if (sup && sh.worker === s.station) return json(res, 403, { error: 'את השעות שלך מאשר המנהל' });
     return json(res, 200, { shift: await store.approve(sh.id, b.approved === false ? null : s.station) });
   }
 
