@@ -22,7 +22,7 @@ function pgStore(url) {
   const { Pool } = require('pg');
   const pool = new Pool({ connectionString: url, max: 3, ssl: /localhost|127\.0\.0\.1/.test(url) ? false : { rejectUnauthorized: false } });
   const q = (t, p) => pool.query(t, p);
-  const row = r => ({ id: String(r.id), worker: r.worker, date: r.work_date, start: r.start_t, end: r.end_t, note: r.note || '', manual: r.manual, edited: r.edited, createdBy: r.created_by || '', updatedAt: r.updated_at });
+  const row = r => ({ id: String(r.id), worker: r.worker, date: r.work_date, start: r.start_t, end: r.end_t, note: r.note || '', manual: r.manual, edited: r.edited, createdBy: r.created_by || '', updatedAt: r.updated_at, approvedBy: r.approved_by || '', approvedAt: r.approved_at || null });
   return {
     async init() {
       await q(`CREATE TABLE IF NOT EXISTS eilat_hours_meta (key TEXT PRIMARY KEY, value JSONB)`);
@@ -32,6 +32,8 @@ function pgStore(url) {
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
       // at most one open shift per worker (guards against double taps)
       await q(`CREATE UNIQUE INDEX IF NOT EXISTS eilat_hours_one_open ON eilat_hours_shifts(worker) WHERE end_t IS NULL`);
+      await q(`ALTER TABLE eilat_hours_shifts ADD COLUMN IF NOT EXISTS approved_by TEXT`);
+      await q(`ALTER TABLE eilat_hours_shifts ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ`);
       await q(`INSERT INTO eilat_hours_meta(key,value) VALUES('workers',$1) ON CONFLICT(key) DO NOTHING`, [JSON.stringify(DEFAULT_WORKERS)]);
     },
     async workers() { const r = await q(`SELECT value FROM eilat_hours_meta WHERE key='workers'`); return r.rows[0] ? r.rows[0].value : []; },
@@ -50,12 +52,14 @@ function pgStore(url) {
     async close(id, end) { const r = await q(`UPDATE eilat_hours_shifts SET end_t=$2, updated_at=now() WHERE id=$1 AND end_t IS NULL RETURNING *`, [id, end]); return r.rows[0] ? row(r.rows[0]) : null; },
     async update(id, s) {
       try {
-        const r = await q(`UPDATE eilat_hours_shifts SET worker=$2, work_date=$3, start_t=$4, end_t=$5, note=$6, edited=true, updated_at=now() WHERE id=$1 RETURNING *`,
+        const r = await q(`UPDATE eilat_hours_shifts SET worker=$2, work_date=$3, start_t=$4, end_t=$5, note=$6, edited=true, approved_by=NULL, approved_at=NULL, updated_at=now() WHERE id=$1 RETURNING *`,
           [id, s.worker, s.date, s.start, s.end || null, s.note || '']);
         return r.rows[0] ? row(r.rows[0]) : null;
       } catch (e) { if (e.code === '23505') return 'open'; throw e; }
     },
     async remove(id) { await q(`DELETE FROM eilat_hours_shifts WHERE id=$1`, [id]); },
+    async get(id) { const r = await q(`SELECT * FROM eilat_hours_shifts WHERE id=$1`, [id]); return r.rows[0] ? row(r.rows[0]) : null; },
+    async approve(id, by) { const r = await q(`UPDATE eilat_hours_shifts SET approved_by=$2, approved_at=CASE WHEN $2::text IS NULL THEN NULL ELSE now() END WHERE id=$1 AND end_t IS NOT NULL RETURNING *`, [id, by]); return r.rows[0] ? row(r.rows[0]) : null; },
     async rename(from, to) { await q(`UPDATE eilat_hours_shifts SET worker=$2 WHERE worker=$1`, [from, to]); },
   };
 }
@@ -81,9 +85,11 @@ function fileStore(file) {
     async update(id, s) {
       const r = db.shifts.find(x => x.id === id); if (!r) return null;
       if (!s.end && db.shifts.some(x => x.id !== id && x.worker === s.worker && !x.end)) return 'open';
-      Object.assign(r, { worker: s.worker, date: s.date, start: s.start, end: s.end || null, note: s.note || '', edited: true, updatedAt: stamp() }); save(); return r;
+      Object.assign(r, { worker: s.worker, date: s.date, start: s.start, end: s.end || null, note: s.note || '', edited: true, approvedBy: '', approvedAt: null, updatedAt: stamp() }); save(); return r;
     },
     async remove(id) { db.shifts = db.shifts.filter(s => s.id !== id); save(); },
+    async get(id) { return db.shifts.find(s => s.id === id) || null; },
+    async approve(id, by) { const r = db.shifts.find(s => s.id === id && s.end); if (!r) return null; r.approvedBy = by || ''; r.approvedAt = by ? stamp() : null; save(); return r; },
     async rename(from, to) { db.shifts.forEach(s => { if (s.worker === from) s.worker = to; }); save(); },
   };
 }
@@ -124,7 +130,7 @@ function checkShift(s, workers, { allowOpen, START_DATE }) {
 
 // Workers are stored as [{name, code}] (older data: plain names). A code is the worker's personal login.
 async function roster() {
-  return (await store.workers()).map(w => typeof w === 'string' ? { name: w, code: '' } : { name: String(w.name || ''), code: String(w.code || '') }).filter(w => w.name);
+  return (await store.workers()).map(w => typeof w === 'string' ? { name: w, code: '', role: 'worker' } : { name: String(w.name || ''), code: String(w.code || ''), role: w.role === 'supervisor' ? 'supervisor' : 'worker' }).filter(w => w.name);
 }
 
 // Personal codes can be seeded from the HOURS_CODES env var ("name:code;name:code") so they never live in git.
@@ -143,29 +149,31 @@ async function seedCodes() {
   if (changed) await store.setWorkers(list);
 }
 
-// Used by the login: the worker's name for a personal code, or null.
+// Used by the login: { name, role } for a personal code, or null. A "supervisor" (e.g. the shift manager)
+// also adds hours for others, approves shifts and adds workers; deleting, the start date and roles stay with the manager.
 async function workerByCode(code) {
   if (!ready || !/^\d{4,8}$/.test(code || '')) return null;
   const w = (await roster()).find(x => x.code && x.code === code);
-  return w ? w.name : null;
+  return w ? { name: w.name, role: w.role } : null;
 }
 
 async function api(req, res, url, s) {
   if (!s) return json(res, 401, { error: 'יש להתחבר מחדש' });
   if (!ready) return json(res, 503, { error: 'מערכת השעות עדיין עולה. נסו שוב בעוד רגע.' });
-  const admin = s.role === 'admin', isWorker = s.role === 'worker';
-  if (!admin && !isWorker) return json(res, 403, { error: 'עמוד השעות מיועד לעובדים עם קוד אישי ולמנהל. צאו והיכנסו עם הקוד האישי.' });
+  const admin = s.role === 'admin', sup = s.role === 'supervisor', isWorker = s.role === 'worker';
+  const staffMgr = admin || sup;   // sees everyone, reports for anyone, approves, adds workers
+  if (!staffMgr && !isWorker) return json(res, 403, { error: 'עמוד השעות מיועד לעובדים עם קוד אישי ולמנהל. צאו והיכנסו עם הקוד האישי.' });
   const route = req.method + ' ' + url.pathname;
   const list = await roster();
   const workers = list.map(w => w.name);
-  if (isWorker && !workers.includes(s.station)) return json(res, 403, { error: 'הקוד האישי כבר לא פעיל. פנו למנהל.' });
+  if ((isWorker || sup) && !list.some(w => w.name === s.station && (sup ? w.role === 'supervisor' : true))) return json(res, 403, { error: 'הקוד האישי או ההרשאה כבר לא פעילים. פנו למנהל.' });
   // A worker always reports for themselves; the manager picks the name.
   const who = b => isWorker ? s.station : clean(b.worker, 60);
   const START_DATE = await startDate();
 
   if (route === 'GET /api/hours') {
-    const shifts = (await store.list()).filter(x => admin || x.worker === s.station);
-    return json(res, 200, { admin, me: isWorker ? s.station : '', workers: admin ? workers : [s.station], codes: admin ? list : undefined, startDate: START_DATE, now: nowIL(), shifts });
+    const shifts = (await store.list()).filter(x => staffMgr || x.worker === s.station);
+    return json(res, 200, { admin, sup, staffMgr, self: s.station, me: isWorker ? s.station : '', workers: staffMgr ? workers : [s.station], codes: staffMgr ? list.map(w => ({ name: w.name, code: w.code, role: w.role })) : undefined, startDate: START_DATE, now: nowIL(), shifts });
   }
 
   // Clock in / clock out with the server's clock (Israel time).
@@ -196,23 +204,46 @@ async function api(req, res, url, s) {
     return json(res, 200, { shift: await store.add(sh) });
   }
 
-  // ---- manager only ----
-  if (!admin) return json(res, 403, { error: 'הפעולה מותרת רק למנהל' });
+  // ---- manager and supervisor ----
+  if (!staffMgr) return json(res, 403, { error: 'הפעולה מותרת רק למנהל' });
+
+  // Approve a finished shift (or take the approval back). A supervisor does not approve her own hours.
+  let ma;
+  if ((ma = /^\/api\/hours\/(\d+)\/approve$/.exec(url.pathname)) && req.method === 'POST') {
+    const b = await body(req);
+    const sh = await store.get(ma[1]);
+    if (!sh) return json(res, 404, { error: 'המשמרת לא נמצאה' });
+    if (!sh.end) return json(res, 409, { error: 'אפשר לאשר רק משמרת שהסתיימה' });
+    if (sup && sh.worker === s.station) return json(res, 403, { error: 'את השעות שלך מאשר המנהל' });
+    return json(res, 200, { shift: await store.approve(sh.id, b.approved === false ? null : s.station) });
+  }
 
   // Save the worker list: [{name, code, from}]. "from" is the old name, so a rename carries the shifts along.
   if (route === 'PUT /api/hours/workers') {
     const b = await body(req);
-    const rows = (Array.isArray(b.workers) ? b.workers : []).slice(0, 50).map(w => ({ name: clean(w && w.name, 60), code: clean(w && w.code, 8), from: clean(w && w.from, 60) }));
+    const rows = (Array.isArray(b.workers) ? b.workers : []).slice(0, 50).map(w => ({ name: clean(w && w.name, 60), code: clean(w && w.code, 8), from: clean(w && w.from, 60), role: clean(w && w.role, 12) }));
     if (rows.some(w => !w.name)) return json(res, 400, { error: 'לכל עובד צריך שם' });
     if (new Set(rows.map(w => w.name)).size !== rows.length) return json(res, 400, { error: 'יש שם שמופיע פעמיים' });
     if (rows.some(w => w.code && !/^\d{4,8}$/.test(w.code))) return json(res, 400, { error: 'קוד אישי צריך להיות 4 עד 8 ספרות' });
     const codes = rows.map(w => w.code).filter(Boolean);
     if (new Set(codes).size !== codes.length) return json(res, 400, { error: 'לשני עובדים יש אותו קוד' });
+    // only the manager grants or removes the supervisor role; a supervisor's save keeps everyone's role as it was
+    const roleOf = w => admin ? (w.role === 'supervisor' ? 'supervisor' : 'worker') : ((list.find(x => x.name === (w.from || w.name)) || {}).role || 'worker');
+    if (sup) {
+      // a supervisor may not remove or rename another supervisor (or herself), nor change their code
+      for (const x of list.filter(x => x.role === 'supervisor')) {
+        const r = rows.find(w => (w.from || w.name) === x.name);
+        if (!r || r.name !== x.name || r.code !== x.code) return json(res, 403, { error: 'שינוי של בעלי הרשאת אחראית רק דרך המנהל' });
+      }
+    }
     for (const w of rows) if (w.from && w.from !== w.name && workers.includes(w.from)) await store.rename(w.from, w.name);
-    const out = rows.map(({ name, code }) => ({ name, code }));
+    const out = rows.map(w => ({ name: w.name, code: w.code, role: roleOf(w) }));
     await store.setWorkers(out);
     return json(res, 200, { workers: out });
   }
+
+  // ---- manager only ----
+  if (!admin && (route === 'PUT /api/hours/start-date' || req.method === 'DELETE' || req.method === 'PUT' && /^\/api\/hours\/\d+$/.test(url.pathname))) return json(res, 403, { error: 'הפעולה מותרת רק למנהל' });
 
   // The first date staff may report from
   if (route === 'PUT /api/hours/start-date') {

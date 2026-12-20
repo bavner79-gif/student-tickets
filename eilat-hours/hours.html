@@ -18,7 +18,7 @@
   details.h-manual summary{cursor:pointer;font-weight:700;color:var(--muted)}
   details.h-manual[open] summary{margin-bottom:12px}
   .h-tag{display:inline-block;font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);margin-inline-start:4px}
-  .h-tag.live{background:var(--ok-soft);color:var(--ok)}
+  .h-tag.live,.h-tag.ok{background:var(--ok-soft);color:var(--ok)}
   .h-edit td{background:var(--surface-strong)}
   .h-edit input,.h-edit select{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:9.5rem}
   .h-edit input.note{max-width:none;width:100%;min-width:8rem}
@@ -45,7 +45,7 @@
   <section class="card h-clock">
     <h2 style="margin:0;font-size:1.15rem">דיווח כניסה ויציאה</h2>
     <div class="h-status" id="noStart" hidden>עדיין לא נקבע תאריך שממנו מותר לדווח. הדיווח ייפתח אחרי שהמנהל יקבע אותו.</div>
-    <div class="field" id="whoField" data-admin hidden><label for="who">עבור מי לדווח?</label><select id="who"><option value="">טוען…</option></select></div>
+    <div class="field" id="whoField" data-mgr hidden><label for="who">עבור מי לדווח?</label><select id="who"><option value="">טוען…</option></select></div>
     <div class="h-status" id="status">בחרו שם כדי לדווח</div>
     <button class="btn ok big h-btn" id="clockBtn" type="button" disabled>התחלתי לעבוד</button>
     <details class="h-manual" id="manualBox">
@@ -66,11 +66,11 @@
     <label class="muted" for="from">מתאריך</label><input type="date" id="from">
     <label class="muted" for="to">עד</label><input type="date" id="to">
     <button class="btn" id="refresh" type="button">רענון</button>
-    <button class="btn" id="exportBtn" type="button" data-admin hidden>הורדה לאקסל</button>
+    <button class="btn" id="exportBtn" type="button" data-mgr hidden>הורדה לאקסל</button>
   </div>
   <div class="kpis" id="kpis"></div>
   <div class="tablewrap"><table>
-    <thead><tr><th>תאריך</th><th>עובד/ת</th><th>התחלה</th><th>סיום</th><th>שעות</th><th>הערה</th><th data-admin hidden></th></tr></thead>
+    <thead><tr><th>תאריך</th><th>עובד/ת</th><th>התחלה</th><th>סיום</th><th>שעות</th><th>הערה</th><th data-mgr hidden></th></tr></thead>
     <tbody id="body"><tr><td colspan="7" class="muted">טוען…</td></tr></tbody>
   </table></div>
 
@@ -80,12 +80,12 @@
     <div class="toolbar"><input type="date" id="startIn"><button class="btn primary" type="button" id="startSave">שמירת התאריך</button></div>
   </section>
 
-  <section class="card" data-admin hidden>
+  <section class="card" data-mgr hidden>
     <h2 style="margin:0;font-size:1.15rem">עובדים וקודים אישיים</h2>
-    <p class="muted" style="margin:0">כל עובד נכנס לאתר עם הקוד האישי שלו (4–8 ספרות) ורואה רק את עמוד השעות ואת המשמרות שלו. עובד בלי קוד לא יכול להיכנס, ואתה מדווח עבורו.</p>
+    <p class="muted" style="margin:0">כל עובד נכנס עם הקוד האישי שלו (4–8 ספרות) ורואה רק את המשמרות שלו. <b>אחראית</b> רואה את כולם, מוסיפה שעות לכל עובד, מאשרת משמרות ומוסיפה עובדים. מחיקה, עריכת משמרות, תאריך ההתחלה והרשאות נשארים אצל המנהל.</p>
     <div class="tablewrap"><table class="w-table">
-      <colgroup><col><col style="width:7.5rem"><col style="width:5rem"></colgroup>
-      <thead><tr><th>שם</th><th>קוד אישי</th><th></th></tr></thead>
+      <colgroup><col><col style="width:6.5rem"><col style="width:6.5rem"><col style="width:4.5rem"></colgroup>
+      <thead><tr><th>שם</th><th>קוד אישי</th><th>הרשאה</th><th></th></tr></thead>
       <tbody id="wBody"></tbody>
     </table></div>
     <div class="toolbar">
@@ -132,27 +132,31 @@ function renderWho() {
     sel.innerHTML = `<option value="">בחרו שם</option>` + data.workers.map(w => `<option${w === want ? ' selected' : ''}>${esc(w)}</option>`).join('');
   }
   updateClock();
-  if (data.admin && !wDirty) { wEdit = (data.codes || []).map(w => ({ name: w.name, code: w.code, from: w.name })); renderWorkers(); }
+  if (data.staffMgr && !wDirty) { wEdit = (data.codes || []).map(w => ({ name: w.name, code: w.code, role: w.role, from: w.name, locked: !data.admin && w.role === 'supervisor' })); renderWorkers(); }
 }
 document.addEventListener('me', () => { if (data.me) { const w = document.querySelector('.top h1 .who'); if (w) w.textContent = data.me; } });
 
 // ---- manager: workers and personal codes ----
 let wEdit = [], wDirty = false;
 function renderWorkers() {
+  const RL = { worker: 'עובד/ת', supervisor: 'אחראית' };
   $('#wBody').innerHTML = wEdit.length ? wEdit.map((w, i) => `<tr>
-    <td><input class="w-name" data-i="${i}" maxlength="60" value="${esc(w.name)}" aria-label="שם"></td>
-    <td><input class="w-code" data-i="${i}" inputmode="numeric" maxlength="8" dir="ltr" value="${esc(w.code)}" placeholder="ללא קוד" aria-label="קוד אישי"></td>
-    <td><button class="btn mini" type="button" data-wrm="${i}">הסרה</button></td></tr>`).join('')
-    : '<tr><td colspan="3" class="muted">אין עובדים ברשימה. הוסיפו עובד.</td></tr>';
+    <td><input class="w-name" data-i="${i}" maxlength="60" value="${esc(w.name)}" aria-label="שם" ${w.locked ? 'disabled' : ''}></td>
+    <td><input class="w-code" data-i="${i}" inputmode="numeric" maxlength="8" dir="ltr" value="${w.locked ? '••••' : esc(w.code)}" placeholder="ללא קוד" aria-label="קוד אישי" ${w.locked ? 'disabled' : ''}></td>
+    <td>${data.admin ? `<select class="w-role" data-i="${i}" aria-label="הרשאה"><option value="worker"${w.role !== 'supervisor' ? ' selected' : ''}>עובד/ת</option><option value="supervisor"${w.role === 'supervisor' ? ' selected' : ''}>אחראית</option></select>` : esc(RL[w.role] || RL.worker)}</td>
+    <td>${w.locked ? '' : `<button class="btn mini" type="button" data-wrm="${i}">הסרה</button>`}</td></tr>`).join('')
+    : '<tr><td colspan="4" class="muted">אין עובדים ברשימה. הוסיפו עובד.</td></tr>';
 }
 $('#wBody').addEventListener('input', e => {
   const i = e.target.dataset.i; if (i == null) return;
-  wEdit[i][e.target.classList.contains('w-code') ? 'code' : 'name'] = e.target.value; wDirty = true;
+  wEdit[i][e.target.classList.contains('w-code') ? 'code' : e.target.classList.contains('w-role') ? 'role' : 'name'] = e.target.value; wDirty = true;
 });
+$('#wBody').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null && e.target.classList.contains('w-role')) { wEdit[i].role = e.target.value; wDirty = true; } });
 $('#wBody').addEventListener('click', e => { const b = e.target.closest('[data-wrm]'); if (!b) return; wEdit.splice(+b.dataset.wrm, 1); wDirty = true; renderWorkers(); });
 $('#wAdd').addEventListener('click', () => { wEdit.push({ name: '', code: '', from: '' }); wDirty = true; renderWorkers(); const n = document.querySelectorAll('.w-name'); n[n.length - 1].focus(); });
 $('#wSave').addEventListener('click', async () => {
-  const workers = wEdit.map(w => ({ name: w.name.trim(), code: w.code.trim(), from: w.from })).filter(w => w.name || w.code);
+  const orig = Object.fromEntries((data.codes || []).map(w => [w.name, w.code]));
+  const workers = wEdit.map(w => ({ name: w.name.trim(), code: w.locked ? orig[w.from] || '' : w.code.trim(), role: w.role || 'worker', from: w.from })).filter(w => w.name || w.code);
   try { await api('/api/hours/workers', { method: 'PUT', body: JSON.stringify({ workers }) }); wDirty = false; toast('רשימת העובדים נשמרה'); load(); }
   catch (e) { toast(e.message); }
 });
@@ -177,7 +181,7 @@ function render() {
   list.forEach(s => { const h = hoursOf(s); if (h != null) tot[s.worker] = (tot[s.worker] || 0) + h; });
   const all = Object.values(tot).reduce((a, b) => a + b, 0);
   $('#kpis').innerHTML = Object.entries(tot).map(([w, h]) => `<div class="kpi"><span>${esc(w)}</span><b>${fmtH(h)}</b></div>`).join('') + `<div class="kpi"><span>סה"כ שעות</span><b>${fmtH(all)}</b></div>`;
-  const admin = data.admin;
+  const admin = data.admin, mgr = data.staffMgr;
   $('#body').innerHTML = list.length ? list.map(s => {
     if (admin && editId === s.id) {
       const names = data.workers.includes(s.worker) ? data.workers : data.workers.concat(s.worker);
@@ -190,10 +194,12 @@ function render() {
         <td><input class="e-note note" maxlength="200" value="${esc(s.note)}" placeholder="הערה"></td>
         <td><button class="btn mini ok" data-save="${s.id}">שמירה</button> <button class="btn mini" data-cancel>ביטול</button></td></tr>`;
     }
-    const tags = (s.manual ? '<span class="h-tag">ידני</span>' : '') + (s.edited ? '<span class="h-tag">נערך</span>' : '');
-    const act = !admin ? '' : askDel === s.id
+    const tags = (s.manual ? '<span class="h-tag">ידני</span>' : '') + (s.edited ? '<span class="h-tag">נערך</span>' : '') + (s.approvedBy ? `<span class="h-tag ok">אושר · ${esc(s.approvedBy)}</span>` : '');
+    const canApprove = mgr && s.end && !(data.sup && s.worker === data.self);
+    const apBtn = canApprove ? (s.approvedBy ? `<button class="btn mini" data-unap="${s.id}">ביטול אישור</button>` : `<button class="btn mini ok" data-ap="${s.id}">אישור</button>`) : '';
+    const act = !mgr ? '' : !admin ? `<td>${apBtn}</td>` : askDel === s.id
       ? `<td><button class="btn mini danger" data-del="${s.id}">למחוק?</button> <button class="btn mini" data-no>לא</button></td>`
-      : `<td><button class="btn mini" data-edit="${s.id}">עריכה</button> <button class="btn mini" data-ask="${s.id}">מחיקה</button></td>`;
+      : `<td>${apBtn} <button class="btn mini" data-edit="${s.id}">עריכה</button> <button class="btn mini" data-ask="${s.id}">מחיקה</button></td>`;
     return `<tr><td class="num">${dmy(s.date)}</td><td><b>${esc(s.worker)}</b></td><td class="num">${esc(s.start)}</td>
       <td class="num">${s.end ? esc(s.end) : '<span class="h-tag live">במשמרת</span>'}</td><td class="num">${fmtH(hoursOf(s))}</td>
       <td class="h-note">${esc(s.note)}${tags}</td>${act}</tr>`;
@@ -230,6 +236,8 @@ document.addEventListener('click', async e => {
   if (t.closest('[data-cancel]')) { editId = null; render(); return; }
   const ask = t.closest('[data-ask]'); if (ask) { askDel = ask.dataset.ask; editId = null; render(); return; }
   if (t.closest('[data-no]')) { askDel = null; render(); return; }
+  const ap = t.closest('[data-ap],[data-unap]');
+  if (ap) { const id = ap.dataset.ap || ap.dataset.unap; try { await api(`/api/hours/${id}/approve`, { method: 'POST', body: JSON.stringify({ approved: !!ap.dataset.ap }) }); toast(ap.dataset.ap ? 'המשמרת אושרה' : 'האישור בוטל'); load(); } catch (err) { toast(err.message); } return; }
   const del = t.closest('[data-del]');
   if (del) { try { await api('/api/hours/' + del.dataset.del, { method: 'DELETE' }); askDel = null; toast('המשמרת נמחקה'); load(); } catch (err) { toast(err.message); } return; }
   const sv = t.closest('[data-save]');
@@ -243,8 +251,8 @@ document.addEventListener('click', async e => {
 
 $('#exportBtn').addEventListener('click', () => {
   const list = inRange().slice().sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  const rows = [['תאריך', 'עובד/ת', 'התחלה', 'סיום', 'שעות', 'הערה', 'ידני', 'נערך ע"י מנהל']];
-  list.forEach(s => rows.push([s.date.split('-').reverse().join('/'), s.worker, s.start, s.end || 'במשמרת', hoursOf(s) == null ? '' : Math.round(hoursOf(s) * 100) / 100, s.note || '', s.manual ? 'כן' : '', s.edited ? 'כן' : '']));
+  const rows = [['תאריך', 'עובד/ת', 'התחלה', 'סיום', 'שעות', 'הערה', 'ידני', 'נערך ע"י מנהל', 'אושר ע"י', 'מועד אישור']];
+  list.forEach(s => rows.push([s.date.split('-').reverse().join('/'), s.worker, s.start, s.end || 'במשמרת', hoursOf(s) == null ? '' : Math.round(hoursOf(s) * 100) / 100, s.note || '', s.manual ? 'כן' : '', s.edited ? 'כן' : '', s.approvedBy || '', s.approvedAt ? new Date(s.approvedAt).toLocaleString('he-IL') : '']));
   const tot = {}; list.forEach(s => { const h = hoursOf(s); if (h != null) tot[s.worker] = (tot[s.worker] || 0) + h; });
   const sum = [['עובד/ת', 'סה"כ שעות'], ...Object.entries(tot).map(([w, h]) => [w, Math.round(h * 100) / 100])];
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };

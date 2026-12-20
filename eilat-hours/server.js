@@ -68,10 +68,10 @@ async function api(req, res, url, s) {
     const pw = String(password || '');
     let role = ADMIN_PASSWORD && same(pw, ADMIN_PASSWORD) ? 'admin' : null;
     const worker = role ? null : await hours.workerByCode(pw);
-    if (worker) role = 'worker';
+    if (worker) role = worker.role === 'supervisor' ? 'supervisor' : 'worker';
     if (!role) { a.n++; attempts.set(ip, a); return json(res, 401, { error: 'קוד או סיסמה שגויים' }); }
     attempts.delete(ip);
-    const station = role === 'admin' ? ADMIN_NAME : worker;
+    const station = role === 'admin' ? ADMIN_NAME : worker.name;
     const secure = req.headers['x-forwarded-proto'] === 'https' ? '; Secure' : '';
     res.setHeader('Set-Cookie', `ehs=${makeToken(role, station)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_HOURS * 3600}${secure}`);
     return json(res, 200, { role, station });

@@ -22,6 +22,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const me = await api('/api/me');
     window.me = me;
     if (me.role === 'admin') document.querySelectorAll('[data-admin]').forEach(e => e.hidden = false);
+    if (me.role === 'admin' || me.role === 'supervisor') document.querySelectorAll('[data-mgr]').forEach(e => e.hidden = false);
     if (me.station) {
       station.set(me.station);
       const h = document.querySelector('.top h1');
