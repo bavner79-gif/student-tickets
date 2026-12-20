@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>אילת רייכמן – דיווח שעות</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Secular+One&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="login card">
+  <h1 style="font-family:var(--f-display);font-weight:400;margin:0">אילת רייכמן – דיווח שעות</h1>
+  <p class="muted" style="margin:0" id="sub">הזינו את הקוד האישי שלכם (4 ספרות).</p>
+  <form id="f">
+    <div class="field"><label for="pw">קוד אישי</label><input id="pw" type="password" inputmode="numeric" autocomplete="current-password" autofocus required></div>
+    <button class="btn primary big" type="submit">כניסה</button>
+    <p class="msg err" id="err" hidden></p>
+  </form>
+  <p class="muted" style="margin:0"><a href="#" id="mgr">כניסת מנהל</a></p>
+</div>
+<script>
+document.getElementById('mgr').addEventListener('click', e => { e.preventDefault(); const pw = document.getElementById('pw'); pw.removeAttribute('inputmode'); document.querySelector('label[for=pw]').textContent = 'סיסמת מנהל'; document.getElementById('sub').textContent = 'כניסת מנהל: הזינו את סיסמת המנהל.'; e.target.hidden = true; pw.focus(); });
+document.getElementById('f').addEventListener('submit', async e => {
+  e.preventDefault();
+  const err = document.getElementById('err'); err.hidden = true;
+  const r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: document.getElementById('pw').value }) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { err.textContent = d.error || 'הכניסה נכשלה'; err.hidden = false; return; }
+  location.href = '/hours';
+});
+</script>
+</body>
+</html>

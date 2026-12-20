@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>אילת רייכמן – דיווח שעות</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600;700;800&family=Secular+One&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .h-clock{display:flex;flex-direction:column;gap:14px}
+  .h-row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .h-row>.field{flex:1 1 140px;min-width:0}
+  .h-status{border-radius:12px;padding:12px 14px;font-weight:700;background:var(--sunk);color:var(--muted)}
+  .h-status.on{background:var(--ok-soft);color:var(--ok)}
+  .h-btn{width:100%;font-size:1.25rem;padding:18px}
+  .h-btn.out{background:var(--bad);color:var(--on-color);border-color:transparent}
+  details.h-manual summary{cursor:pointer;font-weight:700;color:var(--muted)}
+  details.h-manual[open] summary{margin-bottom:12px}
+  .h-tag{display:inline-block;font-size:.75rem;font-weight:700;padding:1px 8px;border-radius:99px;background:var(--accent-soft);color:var(--accent);margin-inline-start:4px}
+  .h-tag.live{background:var(--ok-soft);color:var(--ok)}
+  .h-edit td{background:var(--surface-strong)}
+  .h-edit input,.h-edit select{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:9.5rem}
+  .h-edit input.note{max-width:none;width:100%;min-width:8rem}
+  #wBody input{font:inherit;color:var(--ink);background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%;min-width:7rem;box-sizing:border-box}
+  .h-chips{display:flex;flex-wrap:wrap;gap:8px}
+  .h-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:4px 6px 4px 12px;background:var(--surface)}
+  .h-chip button{background:none;border:0;color:var(--bad);font:inherit;font-weight:700;cursor:pointer;padding:2px 8px}
+  .h-note{white-space:normal;min-width:7rem}
+  #wBody input{min-width:0}
+  .w-table{table-layout:fixed;min-width:0 !important;width:100%}
+  #wBody .w-code{width:100%}
+  .top h1{font-size:1.35rem}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>אילת רייכמן – דיווח שעות</h1>
+    <nav class="nav">
+      <button id="logout" type="button">יציאה</button>
+    </nav>
+  </header>
+
+  <section class="card h-clock">
+    <h2 style="margin:0;font-size:1.15rem">דיווח כניסה ויציאה</h2>
+    <div class="h-status" id="noStart" hidden>עדיין לא נקבע תאריך שממנו מותר לדווח. הדיווח ייפתח אחרי שהמנהל יקבע אותו.</div>
+    <div class="field" id="whoField" data-admin hidden><label for="who">עבור מי לדווח?</label><select id="who"><option value="">טוען…</option></select></div>
+    <div class="h-status" id="status">בחרו שם כדי לדווח</div>
+    <button class="btn ok big h-btn" id="clockBtn" type="button" disabled>התחלתי לעבוד</button>
+    <details class="h-manual" id="manualBox">
+      <summary>שכחתי לדווח – הוספת משמרת ידנית</summary>
+      <form id="manualForm" class="h-clock" novalidate>
+        <div class="h-row">
+          <div class="field"><label for="mDate">תאריך</label><input type="date" id="mDate" required></div>
+          <div class="field"><label for="mStart">התחלה</label><input type="time" id="mStart" required></div>
+          <div class="field"><label for="mEnd">סיום</label><input type="time" id="mEnd" required></div>
+        </div>
+        <div class="field"><label for="mNote">הערה (לא חובה)</label><input id="mNote" maxlength="200" placeholder="למשל: הקמת במה"></div>
+        <button class="btn primary" type="submit">שמירת המשמרת</button>
+      </form>
+    </details>
+  </section>
+
+  <div class="toolbar">
+    <label class="muted" for="from">מתאריך</label><input type="date" id="from">
+    <label class="muted" for="to">עד</label><input type="date" id="to">
+    <button class="btn" id="refresh" type="button">רענון</button>
+    <button class="btn" id="exportBtn" type="button" data-admin hidden>הורדה לאקסל</button>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>תאריך</th><th>עובד/ת</th><th>התחלה</th><th>סיום</th><th>שעות</th><th>הערה</th><th data-admin hidden></th></tr></thead>
+    <tbody id="body"><tr><td colspan="7" class="muted">טוען…</td></tr></tbody>
+  </table></div>
+
+  <section class="card" data-admin hidden>
+    <h2 style="margin:0;font-size:1.15rem">תאריך התחלה</h2>
+    <p class="muted" style="margin:0">מהתאריך הזה והלאה מותר לדווח שעות. לפניו אי אפשר לדווח, גם לא ידנית.</p>
+    <div class="toolbar"><input type="date" id="startIn"><button class="btn primary" type="button" id="startSave">שמירת התאריך</button></div>
+  </section>
+
+  <section class="card" data-admin hidden>
+    <h2 style="margin:0;font-size:1.15rem">עובדים וקודים אישיים</h2>
+    <p class="muted" style="margin:0">כל עובד נכנס לאתר עם הקוד האישי שלו (4–8 ספרות) ורואה רק את עמוד השעות ואת המשמרות שלו. עובד בלי קוד לא יכול להיכנס, ואתה מדווח עבורו.</p>
+    <div class="tablewrap"><table class="w-table">
+      <colgroup><col><col style="width:7.5rem"><col style="width:5rem"></colgroup>
+      <thead><tr><th>שם</th><th>קוד אישי</th><th></th></tr></thead>
+      <tbody id="wBody"></tbody>
+    </table></div>
+    <div class="toolbar">
+      <button class="btn" type="button" id="wAdd">+ עובד נוסף</button>
+      <button class="btn primary" type="button" id="wSave">שמירת השינויים</button>
+    </div>
+    <p class="muted" style="margin:0">שינוי שם מעביר אליו את כל המשמרות הקודמות. הסרת עובד לא מוחקת את המשמרות שלו.</p>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="/static/common.js"></script>
+<script>
+let data = { workers: [], shifts: [], admin: false, now: {}, startDate: '' };
+let editId = null, askDel = null, busy = false;
+
+const mins = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const hoursOf = s => { if (!s.end) return null; let d = mins(s.end) - mins(s.start); if (d < 0) d += 1440; return d / 60; };
+const fmtH = h => h == null ? '—' : (Math.round(h * 100) / 100).toLocaleString('he-IL');
+const dmy = d => { const [y, m, dd] = d.split('-'); return `${dd}.${m}`; };
+const savedWho = { get() { try { return localStorage.getItem('hoursWho') || ''; } catch { return ''; } }, set(v) { try { localStorage.setItem('hoursWho', v); } catch {} } };
+
+async function load() {
+  try {
+    data = await api('/api/hours');
+    if (!$('#from').value) $('#from').value = data.startDate || data.now.date;
+    if (!$('#to').value) $('#to').value = data.now.date;
+    for (const id of ['#mDate']) { $(id).min = data.startDate; $(id).max = data.now.date; if (!$(id).value) $(id).value = data.now.date; }
+    $('#noStart').hidden = !!data.startDate;
+    if (data.admin && document.activeElement !== $('#startIn')) $('#startIn').value = data.startDate || '';
+    renderWho();
+    if (!editId) render();
+  } catch (e) { if (e.message !== 'auth') toast(e.message); }
+}
+
+function renderWho() {
+  const sel = $('#who');
+  if (data.me) {
+    // A worker reports only for themselves.
+    sel.innerHTML = `<option>${esc(data.me)}</option>`; sel.value = data.me;
+    const w = document.querySelector('.top h1 .who'); if (w) w.textContent = data.me;
+  } else {
+    const want = sel.value || savedWho.get();
+    sel.innerHTML = `<option value="">בחרו שם</option>` + data.workers.map(w => `<option${w === want ? ' selected' : ''}>${esc(w)}</option>`).join('');
+  }
+  updateClock();
+  if (data.admin && !wDirty) { wEdit = (data.codes || []).map(w => ({ name: w.name, code: w.code, from: w.name })); renderWorkers(); }
+}
+document.addEventListener('me', () => { if (data.me) { const w = document.querySelector('.top h1 .who'); if (w) w.textContent = data.me; } });
+
+// ---- manager: workers and personal codes ----
+let wEdit = [], wDirty = false;
+function renderWorkers() {
+  $('#wBody').innerHTML = wEdit.length ? wEdit.map((w, i) => `<tr>
+    <td><input class="w-name" data-i="${i}" maxlength="60" value="${esc(w.name)}" aria-label="שם"></td>
+    <td><input class="w-code" data-i="${i}" inputmode="numeric" maxlength="8" dir="ltr" value="${esc(w.code)}" placeholder="ללא קוד" aria-label="קוד אישי"></td>
+    <td><button class="btn mini" type="button" data-wrm="${i}">הסרה</button></td></tr>`).join('')
+    : '<tr><td colspan="3" class="muted">אין עובדים ברשימה. הוסיפו עובד.</td></tr>';
+}
+$('#wBody').addEventListener('input', e => {
+  const i = e.target.dataset.i; if (i == null) return;
+  wEdit[i][e.target.classList.contains('w-code') ? 'code' : 'name'] = e.target.value; wDirty = true;
+});
+$('#wBody').addEventListener('click', e => { const b = e.target.closest('[data-wrm]'); if (!b) return; wEdit.splice(+b.dataset.wrm, 1); wDirty = true; renderWorkers(); });
+$('#wAdd').addEventListener('click', () => { wEdit.push({ name: '', code: '', from: '' }); wDirty = true; renderWorkers(); const n = document.querySelectorAll('.w-name'); n[n.length - 1].focus(); });
+$('#wSave').addEventListener('click', async () => {
+  const workers = wEdit.map(w => ({ name: w.name.trim(), code: w.code.trim(), from: w.from })).filter(w => w.name || w.code);
+  try { await api('/api/hours/workers', { method: 'PUT', body: JSON.stringify({ workers }) }); wDirty = false; toast('רשימת העובדים נשמרה'); load(); }
+  catch (e) { toast(e.message); }
+});
+
+const openOf = w => data.shifts.find(s => s.worker === w && !s.end);
+function updateClock() {
+  const w = $('#who').value, b = $('#clockBtn'), st = $('#status');
+  if (!w) { b.disabled = true; st.className = 'h-status'; st.textContent = 'בחרו שם כדי לדווח'; b.textContent = 'התחלתי לעבוד'; b.classList.remove('out'); return; }
+  b.disabled = busy;
+  const o = openOf(w);
+  st.className = 'h-status' + (o ? ' on' : '');
+  st.textContent = o ? `${w} במשמרת מאז ${o.start} (${dmy(o.date)})` : `${w} לא במשמרת כרגע`;
+  b.textContent = o ? 'סיימתי לעבוד' : 'התחלתי לעבוד';
+  b.classList.toggle('out', !!o);
+}
+
+function inRange() { const f = $('#from').value || '0000', t = $('#to').value || '9999'; return data.shifts.filter(s => s.date >= f && s.date <= t); }
+
+function render() {
+  const list = inRange();
+  const tot = {}; data.workers.forEach(w => tot[w] = 0);
+  list.forEach(s => { const h = hoursOf(s); if (h != null) tot[s.worker] = (tot[s.worker] || 0) + h; });
+  const all = Object.values(tot).reduce((a, b) => a + b, 0);
+  $('#kpis').innerHTML = Object.entries(tot).map(([w, h]) => `<div class="kpi"><span>${esc(w)}</span><b>${fmtH(h)}</b></div>`).join('') + `<div class="kpi"><span>סה"כ שעות</span><b>${fmtH(all)}</b></div>`;
+  const admin = data.admin;
+  $('#body').innerHTML = list.length ? list.map(s => {
+    if (admin && editId === s.id) {
+      const names = data.workers.includes(s.worker) ? data.workers : data.workers.concat(s.worker);
+      return `<tr class="h-edit" data-row="${s.id}">
+        <td><input type="date" class="e-date" value="${s.date}" min="${data.startDate}" max="${data.now.date}"></td>
+        <td><select class="e-worker">${names.map(w => `<option${w === s.worker ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select></td>
+        <td><input type="time" class="e-start" value="${s.start}"></td>
+        <td><input type="time" class="e-end" value="${s.end || ''}"></td>
+        <td class="muted">—</td>
+        <td><input class="e-note note" maxlength="200" value="${esc(s.note)}" placeholder="הערה"></td>
+        <td><button class="btn mini ok" data-save="${s.id}">שמירה</button> <button class="btn mini" data-cancel>ביטול</button></td></tr>`;
+    }
+    const tags = (s.manual ? '<span class="h-tag">ידני</span>' : '') + (s.edited ? '<span class="h-tag">נערך</span>' : '');
+    const act = !admin ? '' : askDel === s.id
+      ? `<td><button class="btn mini danger" data-del="${s.id}">למחוק?</button> <button class="btn mini" data-no>לא</button></td>`
+      : `<td><button class="btn mini" data-edit="${s.id}">עריכה</button> <button class="btn mini" data-ask="${s.id}">מחיקה</button></td>`;
+    return `<tr><td class="num">${dmy(s.date)}</td><td><b>${esc(s.worker)}</b></td><td class="num">${esc(s.start)}</td>
+      <td class="num">${s.end ? esc(s.end) : '<span class="h-tag live">במשמרת</span>'}</td><td class="num">${fmtH(hoursOf(s))}</td>
+      <td class="h-note">${esc(s.note)}${tags}</td>${act}</tr>`;
+  }).join('') : `<tr><td colspan="7" class="muted">אין משמרות בטווח הזה. משמרת שתתחיל בכפתור "התחלתי לעבוד" תופיע כאן.</td></tr>`;
+}
+
+$('#who').addEventListener('change', () => { savedWho.set($('#who').value); updateClock(); });
+$('#clockBtn').addEventListener('click', async () => {
+  const worker = $('#who').value; if (!worker) return;
+  const action = openOf(worker) ? 'out' : 'in';
+  busy = true; updateClock();
+  try {
+    const r = await api('/api/hours/clock', { method: 'POST', body: JSON.stringify({ worker, action }) });
+    toast(r.action === 'in' ? `נרשמה כניסה ב-${r.shift.start}. בהצלחה!` : `נרשמה יציאה ב-${r.shift.end}. תודה!`);
+  } catch (e) { if (e.message !== 'auth') toast(e.message); }
+  busy = false; await load();
+});
+
+$('#manualForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const worker = $('#who').value;
+  if (!worker) { toast('קודם בחרו שם למעלה'); return; }
+  const b = { worker, date: $('#mDate').value, start: $('#mStart').value, end: $('#mEnd').value, note: $('#mNote').value };
+  if (!b.date || !b.start || !b.end) { toast('צריך למלא תאריך, שעת התחלה ושעת סיום'); return; }
+  try {
+    await api('/api/hours/manual', { method: 'POST', body: JSON.stringify(b) });
+    toast('המשמרת נשמרה'); $('#mStart').value = $('#mEnd').value = $('#mNote').value = ''; $('#manualBox').open = false; load();
+  } catch (err) { if (err.message !== 'auth') toast(err.message); }
+});
+
+document.addEventListener('click', async e => {
+  const t = e.target;
+  const ed = t.closest('[data-edit]'); if (ed) { editId = ed.dataset.edit; askDel = null; render(); return; }
+  if (t.closest('[data-cancel]')) { editId = null; render(); return; }
+  const ask = t.closest('[data-ask]'); if (ask) { askDel = ask.dataset.ask; editId = null; render(); return; }
+  if (t.closest('[data-no]')) { askDel = null; render(); return; }
+  const del = t.closest('[data-del]');
+  if (del) { try { await api('/api/hours/' + del.dataset.del, { method: 'DELETE' }); askDel = null; toast('המשמרת נמחקה'); load(); } catch (err) { toast(err.message); } return; }
+  const sv = t.closest('[data-save]');
+  if (sv) {
+    const tr = sv.closest('tr');
+    const b = { worker: tr.querySelector('.e-worker').value, date: tr.querySelector('.e-date').value, start: tr.querySelector('.e-start').value, end: tr.querySelector('.e-end').value, note: tr.querySelector('.e-note').value };
+    try { await api('/api/hours/' + sv.dataset.save, { method: 'PUT', body: JSON.stringify(b) }); editId = null; toast('המשמרת עודכנה'); load(); } catch (err) { toast(err.message); }
+    return;
+  }
+});
+
+$('#exportBtn').addEventListener('click', () => {
+  const list = inRange().slice().sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  const rows = [['תאריך', 'עובד/ת', 'התחלה', 'סיום', 'שעות', 'הערה', 'ידני', 'נערך ע"י מנהל']];
+  list.forEach(s => rows.push([s.date.split('-').reverse().join('/'), s.worker, s.start, s.end || 'במשמרת', hoursOf(s) == null ? '' : Math.round(hoursOf(s) * 100) / 100, s.note || '', s.manual ? 'כן' : '', s.edited ? 'כן' : '']));
+  const tot = {}; list.forEach(s => { const h = hoursOf(s); if (h != null) tot[s.worker] = (tot[s.worker] || 0) + h; });
+  const sum = [['עובד/ת', 'סה"כ שעות'], ...Object.entries(tot).map(([w, h]) => [w, Math.round(h * 100) / 100])];
+  const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] };
+  const s1 = XLSX.utils.aoa_to_sheet(rows); s1['!cols'] = rows[0].map(() => ({ wch: 14 }));
+  const s2 = XLSX.utils.aoa_to_sheet(sum); s2['!cols'] = [{ wch: 16 }, { wch: 12 }];
+  XLSX.utils.book_append_sheet(wb, s1, 'משמרות'); XLSX.utils.book_append_sheet(wb, s2, 'סיכום');
+  XLSX.writeFile(wb, `אילת-רייכמן-שעות-${$('#from').value}-עד-${$('#to').value}.xlsx`);
+});
+
+$('#startSave').addEventListener('click', async () => {
+  const date = $('#startIn').value; if (!date) { toast('בחרו תאריך'); return; }
+  try { await api('/api/hours/start-date', { method: 'PUT', body: JSON.stringify({ date }) }); toast('תאריך ההתחלה נשמר'); $('#from').value = date; load(); } catch (e) { toast(e.message); }
+});
+$('#from').addEventListener('change', render); $('#to').addEventListener('change', render);
+$('#refresh').addEventListener('click', load);
+load(); setInterval(() => { if (!editId && !busy) load(); }, 30000);
+</script>
+</body>
+</html>
